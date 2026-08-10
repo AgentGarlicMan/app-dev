@@ -1,0 +1,11 @@
+{
+  "name": "app-dev",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "backup": "bun run scripts/backup-db.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.0.0"
+  }
+}
