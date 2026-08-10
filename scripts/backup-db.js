@@ -2,7 +2,11 @@ import admin from 'firebase-admin';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
-// Compute today's date string YYYY-MM-DD
+// Compute today's date string YYYY-MM-DD using UTC.
+// The workflow cron is set to 02:00 UTC so the UTC date matches the wall-clock
+// date in most timezones. If the cron is ever shifted to late UTC hours (e.g.
+// 22:00+), the UTC date will be a day ahead of local time in timezones west of
+// UTC. Keep the cron time and this UTC date computation in sync.
 const today = new Date();
 const dateStr = today.toISOString().slice(0, 10);
 const backupDir = 'backups';
@@ -11,10 +15,23 @@ const backupFile = join(backupDir, `backup-${dateStr}.json`);
 // Ensure backups directory exists
 mkdirSync(backupDir, { recursive: true });
 
-// Never overwrite an existing backup file
+// Never overwrite an existing real backup file.
+// Placeholder files (written when credentials are absent) are not treated as
+// real backups: if the file exists but contains a placeholder marker, the real
+// backup run is allowed to replace it.
 if (existsSync(backupFile)) {
-  console.log(`Backup file ${backupFile} already exists. Skipping to preserve backup history.`);
-  process.exit(0);
+  let isPlaceholder = false;
+  try {
+    const existing = JSON.parse(readFileSync(backupFile, 'utf8'));
+    isPlaceholder = existing.data === null && typeof existing.note === 'string';
+  } catch {
+    // Unreadable / non-JSON file — treat as a real backup and skip.
+  }
+  if (!isPlaceholder) {
+    console.log(`Backup file ${backupFile} already exists. Skipping to preserve backup history.`);
+    process.exit(0);
+  }
+  console.log(`Replacing placeholder backup at ${backupFile} with real snapshot.`);
 }
 
 const serviceAccountEnv = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -67,7 +84,6 @@ try {
 
   const backup = {
     date: dateStr,
-    databaseURL: dbUrl,
     data,
   };
 
